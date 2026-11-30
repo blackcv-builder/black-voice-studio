@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Black Voice Studio — Free Voice Cloning in Your Browser</title>
+  <meta name="description" content="Free, unlimited voice cloning and voiceover. Runs 100% in your browser. No sign-up, no limits. Made by Black." />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='0.9em' font-size='90'%3E%F0%9F%8E%99%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
+</head>
+<body>
+  <div class="watermark" aria-hidden="true">Made by Black</div>
+
+  <header class="site-header">
+    <h1 class="logo">BLACK <span>VOICE</span> STUDIO</h1>
+    <p class="tagline">Free voice cloning &amp; voiceover — unlimited, private, runs entirely on your device</p>
+    <div id="deviceBadge" class="device-badge hidden"></div>
+  </header>
+
+  <main class="container">
+
+    <section class="card" id="modelCard">
+      <div class="card-head">
+        <h2><span class="step-num">0</span> Engine</h2>
+        <span id="modelStatus" class="pill pill-warn">Not loaded</span>
+      </div>
+      <p class="hint">First use downloads the AI engine (~1.5&nbsp;GB) once. After that it is cached and works offline. Everything runs on your device — your voice never leaves it.</p>
+      <div id="loadProgressWrap" class="hidden">
+        <div class="progress"><div id="loadProgressBar" class="progress-bar"></div></div>
+        <div id="loadProgressText" class="progress-text">Starting download…</div>
+      </div>
+      <button id="loadBtn" class="btn btn-gold">Load engine</button>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2><span class="step-num">1</span> Your voice sample</h2>
+        <span id="voiceStatus" class="pill pill-warn">No voice yet</span>
+      </div>
+      <p class="hint">Record or upload 5–15 seconds of clean speech (no music, no noise). This is the voice that gets cloned.</p>
+      <div class="row">
+        <button id="recordBtn" class="btn">● Record</button>
+        <label class="btn btn-ghost">
+          Upload audio
+          <input type="file" id="uploadInput" accept="audio/*,video/*" hidden />
+        </label>
+        <span id="recordTimer" class="record-timer hidden">0:00</span>
+      </div>
+      <div id="samplePreview" class="sample-preview hidden">
+        <audio id="sampleAudio" controls></audio>
+        <span id="sampleInfo" class="hint"></span>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2><span class="step-num">2</span> Script</h2>
+        <span id="charCount" class="pill">0 chars</span>
+      </div>
+      <textarea id="scriptInput" rows="5" placeholder="Type or paste what you want your voice to say…"></textarea>
+      <div id="langWarning" class="warning hidden">⚠ The free in-browser engine speaks <b>English only</b>. Arabic and other scripts will not work. (Arabic cloning needs a local tool like XTTS — the website can't do it for free yet.)</div>
+      <div class="row">
+        <label class="slider-label">Expressiveness <span id="exVal">0.5</span></label>
+        <input type="range" id="exaggeration" min="0" max="1.5" step="0.05" value="0.5" />
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2><span class="step-num">3</span> Generate &amp; preview</h2>
+      </div>
+      <button id="generateBtn" class="btn btn-gold btn-big" disabled>Generate voiceover</button>
+      <div id="genProgressWrap" class="hidden">
+        <div class="progress"><div id="genProgressBar" class="progress-bar"></div></div>
+        <div id="genProgressText" class="progress-text"></div>
+      </div>
+      <div id="result" class="result hidden">
+        <p class="hint">Listen before you download:</p>
+        <audio id="resultAudio" controls></audio>
+        <div class="row">
+          <button id="downloadMp3" class="btn btn-gold">⬇ Download MP3 (high quality)</button>
+          <button id="downloadWav" class="btn btn-ghost">⬇ WAV</button>
+        </div>
+        <div id="resultInfo" class="hint"></div>
+      </div>
+      <div id="errorBox" class="error hidden"></div>
+    </section>
+
+    <section class="card about">
+      <h2>Honest notes</h2>
+      <ul>
+        <li>100% free &amp; unlimited: the engine (Chatterbox, MIT license) runs on <b>your</b> device. No account, no server, no credits.</li>
+        <li>First load downloads ~1.5&nbsp;GB once (from the public Hugging Face model hub &amp; jsDelivr CDN), then it's cached and works offline.</li>
+        <li>Cloning is very good with a clean 5–15s sample, but no free tool is a perfect 1:1 copy of a voice.</li>
+        <li>English speech only. Arabic isn't supported by any free in-browser cloning engine yet.</li>
+        <li>Faster on browsers with WebGPU (Chrome/Edge). On others it falls back to CPU and generation takes longer.</li>
+        <li>Only clone your own voice, or a voice you have clear permission to use. Cloning someone's voice without consent can be illegal.</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <span class="footer-mark">Made by <b>Black</b></span> · Black Voice Studio · free forever
+  </footer>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
