@@ -25,7 +25,7 @@
         <h2><span class="step-num">0</span> Engine</h2>
         <span id="modelStatus" class="pill pill-warn">Not loaded</span>
       </div>
-      <p class="hint">First use downloads the AI engine (~1.5&nbsp;GB) once. After that it is cached and works offline. Everything runs on your device — your voice never leaves it.</p>
+      <p class="hint">First use downloads the AI engine (~1.5&nbsp;GB) once — it starts by itself when you record a voice or write a script, or tap "Load engine" now. After that it is cached and works offline. Everything runs on your device — your voice never leaves it.</p>
       <div id="loadProgressWrap" class="hidden">
         <div class="progress"><div id="loadProgressBar" class="progress-bar"></div></div>
         <div id="loadProgressText" class="progress-text">Starting download…</div>
@@ -40,9 +40,9 @@
       </div>
       <p class="hint">Clone your own voice, or use a built-in accent.</p>
       <div class="row voice-options">
-        <button class="btn voice-opt voice-opt-active" id="optClone">🎙 Clone my voice</button>
-        <button class="btn voice-opt" id="optAmerican">🇺🇸 American</button>
-        <button class="btn voice-opt" id="optBritish">🇬🇧 British</button>
+        <button class="btn voice-opt voice-opt-active" id="optClone">🎙 My voice (clone)</button>
+        <button class="btn voice-opt" id="optAmerican">🇺🇸 American (stock)</button>
+        <button class="btn voice-opt" id="optBritish">🇬🇧 British (stock)</button>
       </div>
       <div id="cloneControls">
         <p class="hint" style="margin-top:10px">Best results: the guided studio reads you 3 short sentences to say out loud, then builds your voice sample. Or record/upload your own clip (5–15s of clean speech).</p>
@@ -64,7 +64,7 @@
           <div id="guidedStatus" class="hint" style="margin-top:8px"></div>
         </div>
       </div>
-      <p class="hint hidden" id="builtinNote" style="margin-top:10px">Built-in stock voice — it will read your script with that accent. Pick "Clone my voice" to sound like you.</p>
+      <p class="hint hidden" id="builtinNote" style="margin-top:10px">Stock voice: it reads your script with that accent — it is NOT your recording. The free engine clones YOUR voice with YOUR accent; it cannot make your voice sound British or American. Your recording stays saved — tap "My voice (clone)" to come back to it.</p>
       <div id="samplePreview" class="sample-preview hidden">
         <audio id="sampleAudio" controls></audio>
         <div class="row">
@@ -92,7 +92,8 @@
       <div class="card-head">
         <h2><span class="step-num">3</span> Generate &amp; preview</h2>
       </div>
-      <button id="generateBtn" class="btn btn-gold btn-big" disabled>Generate voiceover</button>
+      <button id="generateBtn" class="btn btn-gold btn-big btn-dim">Generate voiceover</button>
+      <div id="genHint" class="hint gen-hint"></div>
       <div id="genProgressWrap" class="hidden">
         <div class="progress"><div id="genProgressBar" class="progress-bar"></div></div>
         <div id="genProgressText" class="progress-text"></div>
