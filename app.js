@@ -49,6 +49,7 @@ const els = {
   downloadMp3: $('downloadMp3'),
   downloadWav: $('downloadWav'),
   errorBox: $('errorBox'),
+  genHint: $('genHint'),
 };
 
 // ---------- Worker wrapper ----------
@@ -88,7 +89,12 @@ function send(type, data, transfer) {
 
 // ---------- State ----------
 let engineReady = false;
-let samplePCM = null; // Float32Array @ 24kHz mono
+let engineLoading = false;
+let lastLoadPct = 0;
+let samplePCM = null; // Float32Array @ 24kHz mono - the ACTIVE sample
+let myVoicePCM = null; // the user's own recorded/uploaded sample (stock voices never clobber it)
+let stockPCM = null;   // currently loaded built-in stock voice
+let activeVoice = 'clone'; // 'clone' | 'american' | 'british'
 let sampleDuration = 0;
 let lastWavBlob = null;
 let lastMp3Blob = null;
@@ -109,7 +115,27 @@ function setPill(el, text, ok) {
   el.classList.toggle('pill-warn', !ok);
 }
 function refreshGenerateEnabled() {
-  els.generateBtn.disabled = !(engineReady && samplePCM && els.scriptInput.value.trim().length > 0 && !hasUnsupportedScript(els.scriptInput.value));
+  const ready = !!(engineReady && samplePCM && els.scriptInput.value.trim().length > 0 && !hasUnsupportedScript(els.scriptInput.value));
+  // The button is always tappable; when something is missing the click handler says what and scrolls to it.
+  els.generateBtn.classList.toggle('btn-dim', !ready);
+  updateGenHint();
+}
+
+function updateGenHint() {
+  const h = els.genHint;
+  if (hasUnsupportedScript(els.scriptInput.value)) {
+    h.textContent = '\u26A0 The free engine reads English letters only - Arabic will not work. Write the script in English.';
+    return;
+  }
+  if (!engineReady) {
+    h.textContent = engineLoading
+      ? '\u23F3 Engine is downloading (' + lastLoadPct + '%) - one time only. This button turns on by itself when it finishes.'
+      : '\u2B07 The engine is not loaded yet. It downloads once (~1.5 GB) and starts by itself when you record a voice or write a script - or tap "Load engine" above.';
+    return;
+  }
+  if (!samplePCM) { h.textContent = '\u2B05 Step 1: record your voice (or pick a stock accent) first.'; return; }
+  if (!els.scriptInput.value.trim()) { h.textContent = '\u2B05 Step 2: write your script above, then tap Generate.'; return; }
+  h.textContent = '';
 }
 
 // ---------- Engine loading ----------
@@ -129,6 +155,8 @@ function onLoadProgress(p) {
     for (const v of fileProgress.values()) { loaded += v.loaded; total += v.total; }
     if (total > 0) {
       const pct = Math.min(100, Math.round((loaded / total) * 100));
+      lastLoadPct = pct;
+      updateGenHint();
       els.loadProgressBar.style.width = pct + '%';
       els.loadProgressText.textContent =
         'Downloading engine… ' + pct + '% (' + fmtMB(loaded) + ' / ' + fmtMB(total) + ') — ' + p.file;
@@ -148,11 +176,14 @@ function fmtMB(bytes) {
   return (bytes / (1024 * 1024)).toFixed(0) + ' MB';
 }
 
-els.loadBtn.addEventListener('click', async () => {
+async function startEngineLoad() {
+  if (engineReady || engineLoading) return;
+  engineLoading = true;
   clearError();
   els.loadBtn.disabled = true;
   els.loadProgressWrap.classList.remove('hidden');
   setPill(els.modelStatus, 'Loading…', false);
+  updateGenHint();
   try {
     const res = await send('load', {});
     engineReady = true;
@@ -165,8 +196,16 @@ els.loadBtn.addEventListener('click', async () => {
     els.loadBtn.disabled = false;
     showError('Engine failed to load: ' + err.message + '\nCheck your connection and try again (the download is ~1.5 GB the first time).');
   }
+  engineLoading = false;
   refreshGenerateEnabled();
-});
+}
+els.loadBtn.addEventListener('click', startEngineLoad);
+
+// The engine starts by itself the moment the user has a voice or a script.
+function ensureEngineAuto() { startEngineLoad(); }
+function scrollToScript() {
+  setTimeout(() => els.scriptInput.scrollIntoView({ behavior: 'smooth', block: 'center' }), 450);
+}
 
 // ---------- Voice source selector (clone / American / British) ----------
 const BUILTIN_VOICES = {
@@ -180,18 +219,36 @@ function selectVoiceOption(which) {
   }
   els.cloneControls.classList.toggle('hidden', which !== 'clone');
   els.builtinNote.classList.toggle('hidden', which === 'clone');
+  activeVoice = which;
+  if (which === 'clone') {
+    // Coming back to his own voice: his recording is never lost.
+    samplePCM = myVoicePCM;
+    setPill(els.voiceStatus, myVoicePCM ? 'Voice ready \u2713' : 'No voice yet', !!myVoicePCM);
+    refreshGenerateEnabled();
+  }
 }
 
+const stockCache = {};
 async function useBuiltinVoice(which) {
   selectVoiceOption(which);
   clearError();
   const v = BUILTIN_VOICES[which];
   try {
     setPill(els.voiceStatus, 'Loading voice…', false);
-    const res = await fetch(v.url);
-    if (!res.ok) throw new Error('could not load ' + v.url);
-    const blob = await res.blob();
-    await acceptSampleBlob(blob, v.label);
+    let blob = stockCache[which];
+    if (!blob) {
+      const res = await fetch(v.url);
+      if (!res.ok) throw new Error('could not load ' + v.url);
+      blob = await res.blob();
+      stockCache[which] = blob;
+    }
+    const pcm = await decodeToPCM(blob);
+    stockPCM = pcm;
+    showSampleUI(pcm, v.label);
+    setPill(els.voiceStatus, 'Voice ready \u2713', true);
+    refreshGenerateEnabled();
+    ensureEngineAuto();
+    scrollToScript();
   } catch (err) {
     setPill(els.voiceStatus, 'No voice yet', false);
     showError('Could not load the built-in voice: ' + err.message);
@@ -262,7 +319,7 @@ els.recordBtn.addEventListener('click', async () => {
   if (isRecording()) { mediaRecorder.stop(); return; }
   try {
     await startRecording(els.recordBtn, '● Record', async (blob) => {
-      await acceptSampleBlob(blob, 'recording');
+      await acceptSampleBlob(blob, 'my recording', true);
     });
   } catch (err) {
     showError('Microphone not available: ' + err.message + ' — or upload an audio file instead.');
@@ -313,7 +370,7 @@ els.guidedRecordBtn.addEventListener('click', async () => {
         const full = new Float32Array(total);
         let off = 0;
         for (const p of guidedParts) { full.set(p, off); off += p.length; full.set(gap, off); off += gap.length; }
-        acceptPCM(full, 'guided studio recording');
+        acceptPCM(full, 'guided studio recording', true);
         els.guidedStatus.textContent = '\u2713 Done! Your voice sample is ready below.';
       }
     });
@@ -328,17 +385,17 @@ els.uploadInput.addEventListener('change', async () => {
   const file = els.uploadInput.files && els.uploadInput.files[0];
   if (!file) return;
   try {
-    await acceptSampleBlob(file, file.name);
+    await acceptSampleBlob(file, file.name, true);
   } catch (err) {
     showError('Could not use that file: ' + err.message);
   }
   els.uploadInput.value = '';
 });
 
-async function acceptSampleBlob(blob, label) {
+async function acceptSampleBlob(blob, label, mine) {
   setPill(els.voiceStatus, 'Processing…', false);
   const pcm = await decodeToPCM(blob);
-  acceptPCM(pcm, label);
+  acceptPCM(pcm, label, mine);
 }
 
 // ---------- Voice profile persistence (IndexedDB + downloadable voice file) ----------
@@ -379,7 +436,8 @@ async function restoreVoiceProfile() {
   try {
     const rec = await idbGet('voiceProfile');
     if (rec && rec.pcm && rec.pcm.byteLength > 0) {
-      acceptPCM(new Float32Array(rec.pcm), (rec.label || 'saved voice') + ' (restored)');
+      const cleanLabel = (rec.label || 'saved voice').replace(/ \(restored\)+$/, '');
+      acceptPCM(new Float32Array(rec.pcm), cleanLabel + ' (restored)', true);
     }
   } catch (e) { /* no saved voice */ }
 }
@@ -390,7 +448,7 @@ els.saveVoiceBtn.addEventListener('click', () => {
   downloadBlob(encodeWAV(samplePCM, SAMPLE_RATE), 'my-black-voice.wav');
 });
 
-function acceptPCM(pcm, label) {
+function acceptPCM(pcm, label, mine) {
   const capped = pcm.length > MAX_SAMPLE_SECONDS * SAMPLE_RATE
     ? pcm.slice(0, MAX_SAMPLE_SECONDS * SAMPLE_RATE)
     : pcm;
@@ -398,17 +456,26 @@ function acceptPCM(pcm, label) {
     setPill(els.voiceStatus, 'No voice yet', false);
     throw new Error('Sample is too short — record or upload at least ~3 seconds of speech.');
   }
-  samplePCM = capped;
-  sampleDuration = capped.length / SAMPLE_RATE;
+  if (mine) myVoicePCM = capped;
+  if (mine && activeVoice !== 'clone') selectVoiceOption('clone');
+  samplePCM = mine ? myVoicePCM : capped;
+  sampleDuration = samplePCM.length / SAMPLE_RATE;
 
-  const wav = encodeWAV(capped, SAMPLE_RATE);
+  showSampleUI(samplePCM, label);
+  setPill(els.voiceStatus, 'Voice ready ✓', true);
+  if (mine) saveVoiceProfile(samplePCM, label);
+  refreshGenerateEnabled();
+  ensureEngineAuto();
+  scrollToScript();
+}
+
+function showSampleUI(pcm, label) {
+  const dur = pcm.length / SAMPLE_RATE;
+  const wav = encodeWAV(pcm, SAMPLE_RATE);
   els.sampleAudio.src = URL.createObjectURL(wav);
   els.samplePreview.classList.remove('hidden');
-  els.sampleInfo.textContent = label + ' · ' + sampleDuration.toFixed(1) + 's (first ' + MAX_SAMPLE_SECONDS + 's used)';
-  setPill(els.voiceStatus, 'Voice ready ✓', true);
+  els.sampleInfo.textContent = label + ' · ' + dur.toFixed(1) + 's (first ' + MAX_SAMPLE_SECONDS + 's used)';
   els.saveVoiceBtn.classList.remove('hidden');
-  saveVoiceProfile(capped, label);
-  refreshGenerateEnabled();
 }
 
 async function decodeToPCM(blob) {
@@ -442,6 +509,7 @@ els.scriptInput.addEventListener('input', () => {
   els.charCount.textContent = len + ' chars';
   els.langWarning.classList.toggle('hidden', !hasUnsupportedScript(els.scriptInput.value));
   refreshGenerateEnabled();
+  if (els.scriptInput.value.trim()) ensureEngineAuto();
 });
 
 els.exaggeration.addEventListener('input', () => {
@@ -578,7 +646,29 @@ els.generateBtn.addEventListener('click', async () => {
   clearError();
   els.result.classList.add('hidden');
   const text = els.scriptInput.value.trim();
-  if (!text || !samplePCM || !engineReady) return;
+  // Missing something? Say exactly what and scroll to it instead of silently doing nothing.
+  if (hasUnsupportedScript(els.scriptInput.value)) {
+    els.scriptInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    updateGenHint();
+    return;
+  }
+  if (!engineReady) {
+    ensureEngineAuto();
+    document.getElementById('modelCard').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    updateGenHint();
+    return;
+  }
+  if (!samplePCM) {
+    els.voiceStatus.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    updateGenHint();
+    return;
+  }
+  if (!text) {
+    els.scriptInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    els.scriptInput.focus();
+    updateGenHint();
+    return;
+  }
 
   els.generateBtn.disabled = true;
   els.genProgressWrap.classList.remove('hidden');
