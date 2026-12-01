@@ -157,6 +157,8 @@ body {
   box-shadow: 0 0 16px rgba(255, 210, 74, 0.35);
 }
 .btn-big { width: 100%; padding: 14px; font-size: 16px; margin-top: 4px; }
+.btn-dim { opacity: 0.45; filter: saturate(0.6); }
+.gen-hint { text-align: center; margin-top: 8px; min-height: 18px; }
 
 .btn-ghost { background: transparent; }
 
