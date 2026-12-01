@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Turbo engine test</title>
+<style>body{background:#000;color:#ffd700;font-family:monospace;padding:20px}#log{white-space:pre-wrap;font-size:12px}</style>
+</head>
+<body>
+<h1>Chatterbox Turbo test (q4f16, ~565MB)</h1>
+<div id="status">starting...</div>
+<div id="log"></div>
+<script>
+const SAMPLE_RATE = 24000;
+const logEl = document.getElementById('log');
+const statusEl = document.getElementById('status');
+function log(s){ logEl.textContent += s + '\n'; }
+function status(s){ statusEl.textContent = s; log('STATUS: ' + s); }
+
+const params = new URLSearchParams(location.search);
+const device = params.get('device') || null; // 'wasm' or 'webgpu' or null(auto)
+
+const worker = new Worker('worker_turbo.js', { type: 'module' });
+
+let resolver = null;
+const pending = new Map();
+worker.onmessage = (e) => {
+  const { type, data } = e.data;
+  if (type === 'load:progress') {
+    if (data.status === 'progress') {
+      status('downloading ' + data.file + ' ' + Math.round((data.loaded/data.total)*100) + '% (' + Math.round(data.loaded/1e6) + 'MB/' + Math.round(data.total/1e6) + 'MB)');
+    }
+    return;
+  }
+  if (type === 'error') { status('ERROR: ' + data.message); log(data.stack || ''); return; }
+  log('MSG ' + type + (data && data.device ? ' device=' + data.device + ' webgpu=' + data.webgpu + (data.reason ? ' reason=' + data.reason : '') : ''));
+  const r = pending.get(type);
+  if (r) { pending.delete(type); r(data); }
+};
+function waitFor(type){ return new Promise((res) => pending.set(type, res)); }
+
+async function fetchPCM(url) {
+  const ac = new (window.AudioContext || window.webkitAudioContext)();
+  const ab = await (await fetch(url)).arrayBuffer();
+  const decoded = await ac.decodeAudioData(ab);
+  const frames = Math.max(1, Math.ceil(decoded.duration * SAMPLE_RATE));
+  const off = new OfflineAudioContext(1, frames, SAMPLE_RATE);
+  const src = off.createBufferSource();
+  src.buffer = decoded;
+  src.connect(off.destination);
+  src.start();
+  const rendered = await off.startRendering();
+  return rendered.getChannelData(0);
+}
+
+(async () => {
+  try {
+    status('loading model (device=' + (device || 'auto') + ')...');
+    worker.postMessage({ type: 'load', data: { device } });
+    const t0 = performance.now();
+    const done = await waitFor('load:complete');
+    status('model loaded in ' + Math.round((performance.now()-t0)/1000) + 's on ' + done.device);
+
+    status('fetching reference voice american.wav ...');
+    const pcm = await fetchPCM('american.wav');
+    status('encoding speaker (' + pcm.length + ' samples)...');
+    const buf = pcm.buffer.slice(0);
+    worker.postMessage({ type: 'encode_speaker', data: { id: 'v', audioData: buf } }, [buf]);
+    await waitFor('encode_speaker:complete');
+    status('speaker encoded');
+
+    const text = 'This is a test of the turbo engine. One, two, three.';
+    status('generating: "' + text + '"');
+    const g0 = performance.now();
+    worker.postMessage({ type: 'generate', data: { text, speakerId: 'v' } });
+    const g = await waitFor('generate:complete');
+    const secs = (performance.now()-g0)/1000;
+    const pcmOut = new Float32Array(g.waveform);
+    status('GENERATED ' + (pcmOut.length / SAMPLE_RATE).toFixed(2) + 's of audio in ' + secs.toFixed(1) + 's');
+
+    // Encode WAV and stash globally so the harness can grab it
+    function encodeWAV(pcm, sr){
+      const buf = new ArrayBuffer(44 + pcm.length * 2);
+      const v = new DataView(buf);
+      const ws = (o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i));};
+      ws(0,'RIFF'); v.setUint32(4,36+pcm.length*2,true); ws(8,'WAVEfmt ');
+      v.setUint32(16,16,true); v.setUint16(20,1,true); v.setUint16(22,1,true);
+      v.setUint32(24,sr,true); v.setUint32(28,sr*2,true); v.setUint16(32,2,true); v.setUint16(34,16,true);
+      ws(36,'data'); v.setUint32(40,pcm.length*2,true);
+      for(let i=0;i<pcm.length;i++){const s=Math.max(-1,Math.min(1,pcm[i]));v.setInt16(44+i*2,s<0?s*0x8000:s*0x7FFF,true);}
+      return new Blob([buf],{type:'audio/wav'});
+    }
+    const blob = encodeWAV(pcmOut, SAMPLE_RATE);
+    const reader = new FileReader();
+    reader.onload = () => {
+      window.__testWavB64 = reader.result.split(',')[1];
+      status('DONE wav-ready ' + blob.size + ' bytes');
+    };
+    reader.readAsDataURL(blob);
+  } catch (err) {
+    status('FAILED: ' + err.message);
+    log(err.stack || String(err));
+  }
+})();
+</script>
+</body>
+</html>
