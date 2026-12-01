@@ -244,6 +244,8 @@ async function useBuiltinVoice(which) {
     }
     const pcm = await decodeToPCM(blob);
     stockPCM = pcm;
+    samplePCM = pcm;
+    sampleDuration = pcm.length / SAMPLE_RATE;
     showSampleUI(pcm, v.label);
     setPill(els.voiceStatus, 'Voice ready \u2713', true);
     refreshGenerateEnabled();
